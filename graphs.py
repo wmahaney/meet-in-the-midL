@@ -1,8 +1,10 @@
-from sage.all import EllipticCurve_from_j
+from sage.all import EllipticCurve_from_j, GF
 from sage.graphs.digraph import DiGraph
 from sage.modular.ssmod.ssmod import supersingular_j
 
-from data import *
+from custom_types import Edge, Prime
+from data import DataSets, fetch_data, store_data
+from maths_utils import label_edges
 from ssl_pari import ssl_graph_edges
 
 def get_L_graph(
@@ -41,10 +43,4 @@ def gen_ell_graph_edges(
         tmp_edges = ssl_graph_edges(p, ell)
     else:
         raise NotImplementedError
-    seen : list[Edge] = []
-    edges = []
-    for edge in tmp_edges:
-        count = seen.count(edge)
-        edges.append((edge[0], edge[1], f"{ell},{count}"))
-        seen.append(edge)
-    return edges
+    return label_edges(tmp_edges, ell)

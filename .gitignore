@@ -1,0 +1,15 @@
+# Cached graphs and search results
+data/
+
+# Output of main.py
+plot.png
+
+# Links to the Isogeny build, created during setup (see README)
+/isogeny.gp
+/libisogeny-*.so
+/modpolys
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/

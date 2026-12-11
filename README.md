@@ -25,3 +25,10 @@ where `X, Y, Z` should be substituted to match the name of the file created by `
 
 ### Usage
 The script `main.py` generates an example plot of a cumulative distribution.
+### Tests
+The search, the partition iterator and the batch runners can be tested without Sage:
+```bash
+python -m pip install pytest
+python -m pytest
+```
+These tests run on small hand-built graphs. They do not cover graph construction, which needs Sage and the Isogeny library.

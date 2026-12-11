@@ -1,7 +1,15 @@
-from random import choice as rchoice
-from sage.all import Graphics, floor, ceil, scatter_plot
+from itertools import combinations
+from typing import Callable
 
-from mitm import *
+from sage.all import Graphics, ceil, floor, next_prime, save, scatter_plot
+
+from custom_types import vPair
+from graphs import get_L_graph
+from mitm import (
+    MitMStrategy, Side, StoppingCondition,
+    cost_pair, get_isogeny_cost, get_MitM_cost_dict, sample_vertices,
+)
+from strategies import PartsIterator
 
 def cumulative(B, vals) -> int:
     foo = [x for x in vals if x <= B]
@@ -21,6 +29,7 @@ def cdf_approx(
     return plot
 
 NUM_SAMPLES = 1000
+SEED = 1
 
 mitm_strategy = MitMStrategy(
     parts_iterator = PartsIterator.non_inc,
@@ -31,7 +40,8 @@ mitm_strategy = MitMStrategy(
 p = next_prime(10 ** 4)
 vs = get_L_graph(p, [2]).vertices()
 ells = [2, 3, 5]
-samples = [rchoice(vs) for _ in range(NUM_SAMPLES)]
+# Distinct vertices, so every sample is its own data point; capped at the graph size.
+samples = sample_vertices(vs, min(NUM_SAMPLES, len(vs)), SEED)
 dicts : list[dict[vPair, float]] = []
 
 for i in range(1, 4):
