@@ -1,17 +1,21 @@
 from enum import Enum, auto
 import heapq
 from itertools import count
-from sage.all import next_prime
+from typing import Any, Iterable, Optional
 
-from custom_types import *
+from custom_types import CostFunction, Prime
 
 class PartsIterator(Enum):
     non_inc = auto()
     non_dec = auto()
 
+def modular_cost(ell : Prime) -> float:
+    """The default ordering cost: an ell-isogeny costs ell."""
+    return float(ell)
+
 class PrimePartition(list[int]):
     """
-
+    A sequence of prime degrees, read in the order the isogenies are walked.
     """
 
     @classmethod
@@ -28,98 +32,72 @@ class PrimePartition(list[int]):
             return None
         return PrimePartition(self[:-1])
 
-    def first_child(self) -> "PrimePartition":
-        return PrimePartition([*self, 2])
-
-    def next_sibling(self) -> Optional["PrimePartition"]:
-        """
-        """
-        if self.is_root():
-            return None
-        next_p = next_prime(self[-1])
-        return PrimePartition([*self[:-1], next_p])
-
-    def children(self):
-        """
-        Generator yielding all children of this node, in sort order.
-        """
-        child = self.first_child()
-        while child is not None:
-            yield child
-            child = child.next_sibling()
-
-    def prime_increase(self) -> bool:
-        parent = self.parent()
-        if parent is None:
-            return True
-        if parent.is_root():
-            return True
-        return self[-1] >= parent[-1]
-
-    def prime_decrease(self) -> bool:
-        parent = self.parent()
-        if parent is None:
-            return True
-        if parent.is_root():
-            return True
-        return self[-1] <= parent[-1]
+    def key(self) -> tuple[int, ...]:
+        """Hashable form, used to index the search frontier."""
+        return tuple(self)
 
     def __repr__(self) -> str:
         return f"{list(self)}"
-    
-    def sort_key(self):
-        return sum(self), - len(self), [x for x in self]
 
 class PrimePartitionIterator:
     """
-    Iterates over all PrimePartitions (except the root) in the order:
-    sum ascending; ties broken by most parts first; remaining ties broken by
-    ascending lexicographic order.
+    Iterates over the PrimePartitions (except the root) whose parts lie in
+    `primes`, in the order: total cost ascending; ties broken by most parts
+    first; remaining ties broken by ascending lexicographic order.
+
+    The total cost of a partition is the sum of `cost(ell)` over its parts. With
+    the default cost (ell itself) and primes [2, 3, 5], non_inc gives
 
         [2] -> [3] -> [2,2] -> [3,2] -> [5] -> [2,2,2] -> [3,3] -> [3,2,2] -> ...
+
+    `strategy` restricts the parts to be non-increasing (non_inc) or
+    non-decreasing (non_dec) along the sequence, so each multiset of primes
+    appears exactly once.
+
+    Every partition is yielded after its parent. This needs `cost(ell) > 0` for
+    every prime, which is checked on construction.
     """
 
-    def __init__(self, strategy : PartsIterator):
-        self._heap : list[tuple[Any, Any, Any, Any, PrimePartition]] = []
+    def __init__(
+            self,
+            strategy : PartsIterator,
+            primes : Iterable[Prime],
+            cost : Optional[CostFunction] = None,
+        ):
+        if strategy not in (PartsIterator.non_inc, PartsIterator.non_dec):
+            raise ValueError(f"unknown parts iterator {strategy!r}")
+        self._strategy = strategy
+        self._primes : list[Prime] = sorted(set(int(ell) for ell in primes))
+        if not self._primes:
+            raise ValueError("at least one prime is required")
+        cost = modular_cost if cost is None else cost
+        self._cost : dict[Prime, float] = {
+            ell : float(cost(ell)) for ell in self._primes
+        }
+        for ell, c in self._cost.items():
+            if not c > 0:
+                raise ValueError(f"cost of {ell} must be positive, got {c}")
+        self._heap : list[tuple[Any, ...]] = []
         self._counter = count()
-        self._push(PrimePartition.root().first_child())
-        if strategy == PartsIterator.non_inc:
-            self.nextf = self.next2
-        elif strategy == PartsIterator.non_dec:
-            self.nextf = self.next1
-        else:
-            raise ValueError
-
+        for ell in self._primes:
+            self._push(self._cost[ell], PrimePartition([ell]))
 
     def __iter__(self) -> "PrimePartitionIterator":
         return self
 
-    def next1(self) -> PrimePartition:
-        *_, node = heapq.heappop(self._heap)
-        children = node.children()
-        child = next(children)
-        while not child.prime_increase():
-            child = next(children)
-        self._push(child)
-        sibling = node.next_sibling()
-        if sibling is not None:
-            self._push(sibling)
-        return node
+    def _extensions(self, last : Prime) -> list[Prime]:
+        if self._strategy == PartsIterator.non_inc:
+            return [ell for ell in self._primes if ell <= last]
+        return [ell for ell in self._primes if ell >= last]
 
-    def next2(self) -> PrimePartition:
-        *_, node = heapq.heappop(self._heap)
-        child = node.first_child()
-        self._push(child)
-        sibling = node.next_sibling()
-        if sibling is not None:
-            if sibling.prime_decrease():
-                self._push(sibling)
-        return node
-    
     def __next__(self) -> PrimePartition:
-        return self.nextf()
+        total, *_, node = heapq.heappop(self._heap)
+        for ell in self._extensions(node[-1]):
+            self._push(total + self._cost[ell], PrimePartition([*node, ell]))
+        return node
 
-    def _push(self, node: PrimePartition) -> None:
+    def _push(self, total : float, node : PrimePartition) -> None:
         heapq.heappush(
-            self._heap, (*node.sort_key(), next(self._counter), node)
+            self._heap,
+            (total, - len(node), list(node), next(self._counter), node)
         )

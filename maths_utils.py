@@ -1,7 +1,10 @@
 import math
-from sage.all import GF, is_prime, next_prime, prime_range
+from typing import Callable
 
-from custom_types import *
+from custom_types import Edge, Path, Prime, Vertex
+
+# Sage is imported inside the functions that need it, so that the pure helpers
+# below (and the search built on them) can be imported and tested without Sage.
 
 # ======================================================================== #
 #
@@ -10,9 +13,11 @@ from custom_types import *
 # ======================================================================== #
 
 def check_pL_input(p: Prime, L: list[Prime]) -> bool:
+    from sage.all import is_prime
     return is_prime(p) and all([is_prime(ell) for ell in L]) #and (p % 12 == 1)
 
 def p_mod12_range(pmin, pmax) -> list[Prime]:
+    from sage.all import prime_range
     primes = prime_range(pmin, pmax)
     return [p for p in primes if p % 12 == 1]
 
@@ -45,12 +50,14 @@ def pearson(x: list[float], y: list[float]) -> float | None:
     return float(cov / math.sqrt(vx * vy))
 
 def next_good_prime(pmin):
+    from sage.all import next_prime
     p = next_prime(pmin)
     while p % 12 != 1:
         p = next_prime(p)
     return p
 
 def get_conj_map(p) -> Callable[[Vertex], Vertex]:
+    from sage.all import GF
     F = GF(p ** 2) # heavily assuming this is deterministic
     def inv(v : Vertex) -> Vertex:
         return str(F(v).conjugate())
@@ -107,3 +114,18 @@ def edge_weight(edge: Edge) -> float:
 
 def L_id(L) -> str:
     return "-".join(f"{x}" for x in L)
+
+def label_edges(raw_edges : list[tuple], ell : Prime) -> list[Edge]:
+    """
+    Labels each edge "{ell},{i}", where i counts the earlier edges with the
+    same start and end, so that parallel edges stay distinct. Linear in the
+    number of edges.
+    """
+    seen : dict[tuple, int] = {}
+    edges : list[Edge] = []
+    for edge in raw_edges:
+        ends = (edge[0], edge[1])
+        i = seen.get(ends, 0)
+        seen[ends] = i + 1
+        edges.append((edge[0], edge[1], f"{ell},{i}"))
+    return edges

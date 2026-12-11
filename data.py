@@ -1,13 +1,15 @@
-from enum import *
+from enum import Enum, auto
 import os
 from pathlib import Path as OSPath
-from sage.all import *
+from typing import Any
 
-from maths_utils import *
+from sage.all import Integer, load, save
+
+from custom_types import Prime
+from maths_utils import L_id
 
 # ============================================================================ #
 
-load : Callable[[Any], Any]
 RELATIVE_DATAPATH = "data"
 
 class DataSets(Enum):
