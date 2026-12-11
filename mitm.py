@@ -10,6 +10,29 @@ class Side(Enum):
     left = auto()
     right = auto()
 
+def _pred(prev : dict[Vertex, list[Edge]], v : Vertex) -> Optional[Edge]:
+    """
+    First recorded predecessor edge of v that is not a self-loop, or None.
+    A self-loop at v is recorded as a predecessor of v on cycle detection, so
+    following it while walking back would never terminate.
+    """
+    return next((e for e in prev.get(v, []) if start(e) != end(e)), None)
+
+def _reachable(G : DiGraph, s : Vertex, t : Vertex) -> bool:
+    """Whether t can be reached from s in G (depth-first search)."""
+    seen : set[Vertex] = {s}
+    stack : list[Vertex] = [s]
+    while stack:
+        u = stack.pop()
+        if u == t:
+            return True
+        for e in G.outgoing_edge_iterator(u):
+            v = end(e)
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return False
+
 class StoppingCondition(IntFlag):
     none = 0
     MEET = auto()
@@ -22,21 +45,23 @@ class MitMStrategy:
     r"""
     3 arguments may be passed that determine how a MitM style search is performed.
 
-    - `parts_iterator` : B-smooth degree isogenies decompose in to isogenies with degrees that form a sequence of primes. These sequences form a tree structure, and this argument determines how this tree is explored
-        **Options:**
-        - 'non_increasing' (default)
-        - 'non_decreasing'
-    - `stopping_condition` : Standard MitM forms trees expanding from the starting vertex(es) until a collision with the other tree is found. In the context of isogenies, there are other phenomena of interest that can be found.
-        **Options:**
-        - 'none' (default)
-        - 'loop' : Halts if a two different paths to the same vertex are found
-        - 'conjugacy' : Halts if a collision is found up to Galois conjugacy
-        - 'conjugacy_loop' : Both of the above two conditions
-    - ``sides` : Search is typically conducted by expanding from both sides, but optionally just one can be chosen
-        **Options:**
-        - 'both' (default)
-        - 'left'
-        - 'right'
+    - `parts_iterator` : B-smooth degree isogenies decompose into isogenies with prime degrees, forming a tree of prime partitions. This argument determines the order in which that tree is explored.
+        **Options** (`PartsIterator`):
+        - `non_inc` (default): partitions with non-increasing prime parts
+        - `non_dec`: partitions with non-decreasing prime parts
+    - `stopping_condition` : Standard MitM expands trees from the starting vertex and/or target until a collision is found. Other collisions of interest in the isogeny setting can also stop the search. Options can be combined with `|`.
+        **Options** (`StoppingCondition`):
+        - `none`: never stops on its own
+        - `MEET` (default): halts when the two trees meet at a vertex
+        - `CYCLE`: halts when a vertex is reached by two different paths
+        - `MEET_CONJ`: halts when a vertex of one tree is Galois conjugate to a vertex of the other
+        - `ISOG_CONJ`: halts when a vertex and its Galois conjugate are both reached by the same tree
+        Searching for `MEET` requires a target vertex; without one, `weighted_Mitm` raises `ValueError`.
+    - `sides` : Search is typically conducted by expanding from both sides, but optionally just one can be chosen
+        **Options** (`Side`):
+        - `both` (default)
+        - `left`: expand only from the starting vertex
+        - `right`: expand only from the target vertex
     """
     parts_iterator : PartsIterator = PartsIterator.non_inc
     stopping_condition : StoppingCondition = StoppingCondition.MEET
@@ -64,9 +89,26 @@ def weighted_Mitm(
         else:
             return None, {}
 
+    stopping = strategy.stopping_condition
+
+    # Without a target the MEET condition can never fire, so the search would never halt.
+    if t is None and stopping & StoppingCondition.MEET:
+        raise ValueError("MEET stopping condition requires a target vertex t")
+
+    # With only MEET as stopping condition, the search halts only if t is reachable from s.
+    # If it is not, return now instead of expanding forever. Conjugation can connect
+    # components, so the check is skipped when a conjugate map is given.
+    if (
+        t is not None
+        and conjugate is None
+        and stopping == StoppingCondition.MEET
+        and not _reachable(G, s, t)
+    ):
+        return None, {}
+
     # ------------------------------------------------------------------ #
-    # Helpers 
-    # ------------------------------------------------------------------ #  
+    # Helpers
+    # ------------------------------------------------------------------ #
 
     def outgoing_edges_iterator_l(
             v : Vertex,
@@ -98,7 +140,6 @@ def weighted_Mitm(
         ]
 
     edge_comp : dict[Prime, int] = {}
-    stopping = strategy.stopping_condition
 
     # -------------------------------------------------------------------- #
     # Main iteration
@@ -208,8 +249,8 @@ def weighted_Mitm(
     if collision & StoppingCondition.MEET:
         meeting = reached_f.intersection(reached_b).pop()
         v1 = v2 = meeting
-        prev1 = lambda v : next(iter(prev_f.get(v, [])), None)
-        prev2 = lambda v : next(iter(prev_b.get(v, [])), None)
+        prev1 = lambda v : _pred(prev_f, v)
+        prev2 = lambda v : _pred(prev_b, v)
 
         edge1 = prev1(v1)
         edge2 = prev2(v2)
@@ -218,12 +259,12 @@ def weighted_Mitm(
     elif collision & StoppingCondition.CYCLE:
         meeting = dbl_reached.pop()
         if b == 0:
-            prev1 = lambda v : next(iter(prev_f.get(v, [])), None)
-            prev2 = lambda v : next(iter(prev_f.get(v, [])), None)
+            prev1 = lambda v : _pred(prev_f, v)
+            prev2 = lambda v : _pred(prev_f, v)
             es = iter(prev_f.get(meeting, []))
         else:
-            prev1 = lambda v : next(iter(prev_b.get(v, [])), None)
-            prev2 = lambda v : next(iter(prev_b.get(v, [])), None)
+            prev1 = lambda v : _pred(prev_b, v)
+            prev2 = lambda v : _pred(prev_b, v)
             es = iter(prev_b.get(meeting, []))
 
         if collision == 2:
@@ -238,13 +279,13 @@ def weighted_Mitm(
         if b == 0:
             conj_set = map(conjugate, reached_f)
             meeting = reached_f.intersection(conj_set).pop()
-            prev1 = lambda v : next(iter(prev_f.get(v, [])), None)
-            prev2 = lambda v : next(iter(prev_f.get(v, [])), None)
+            prev1 = lambda v : _pred(prev_f, v)
+            prev2 = lambda v : _pred(prev_f, v)
         else:
             conj_set = map(conjugate, reached_b)
             meeting = reached_b.intersection(conj_set).pop()
-            prev1 = lambda v : next(iter(prev_b.get(v, [])), None)
-            prev2 = lambda v : next(iter(prev_b.get(v, [])), None)
+            prev1 = lambda v : _pred(prev_b, v)
+            prev2 = lambda v : _pred(prev_b, v)
         meeting_c = conjugate(meeting)
         assert not meeting_c is None
         edge1 = prev1(meeting)
@@ -257,8 +298,8 @@ def weighted_Mitm(
         meeting = reached_f.intersection(conj_set).pop()
         meeting_c = conjugate(meeting)
         assert not meeting_c is None
-        prev1 = lambda v : next(iter(prev_f.get(v, [])), None)
-        prev2 = lambda v : next(iter(prev_b.get(v, [])), None)
+        prev1 = lambda v : _pred(prev_f, v)
+        prev2 = lambda v : _pred(prev_b, v)
         edge1 = prev1(meeting)
         edge2 = prev2(meeting_c)
         frob : Edge = (meeting, meeting_c, "p,1")
@@ -267,13 +308,22 @@ def weighted_Mitm(
     else:
         raise ValueError
         
+    # Walking back along recorded predecessors must reach the root without revisiting a vertex.
+    seen_f : set[Vertex] = set()
     while edge1 is not None:
         meeting_s = start(edge1)
+        if meeting_s in seen_f:
+            raise RuntimeError("predecessor chain on the forward side revisits a vertex")
+        seen_f.add(meeting_s)
         path_f = [edge1] + path_f
         edge1 = prev1(meeting_s)
 
+    seen_b : set[Vertex] = set()
     while edge2 is not None:
         meeting_t = start(edge2)
+        if meeting_t in seen_b:
+            raise RuntimeError("predecessor chain on the backward side revisits a vertex")
+        seen_b.add(meeting_t)
         path_b = [edge2] + path_b
         edge2 = prev2(meeting_t)
 

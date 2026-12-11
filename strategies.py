@@ -73,10 +73,10 @@ class PrimePartition(list[int]):
 class PrimePartitionIterator:
     """
     Iterates over all PrimePartitions (except the root) in the order:
-    sum ascending; ties broken by fewest parts; remaining ties broken by
-    descending lexicographic order.
+    sum ascending; ties broken by most parts first; remaining ties broken by
+    ascending lexicographic order.
 
-        [2] -> [3] -> [2,2] -> [5] -> [3,2] -> [3,3] -> [2,2,2] -> ...
+        [2] -> [3] -> [2,2] -> [3,2] -> [5] -> [2,2,2] -> [3,3] -> [3,2,2] -> ...
     """
 
     def __init__(self, strategy : PartsIterator):

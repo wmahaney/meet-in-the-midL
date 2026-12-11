@@ -3,7 +3,7 @@
 This repository hosts the codebase accompanying the article *Meet-in-the-midL: the complexity of graph walking on compositions of isogeny graphs*.
 
 ### Requirements
-A recent version of Sagemath (>= 10.5) is required. The computations are accelerated using pari.gp, which is bundled with Sagemath by default.
+Python 3.12 or later is required, because `custom_types.py` uses the `type` statement. A recent version of Sagemath (>= 10.5) is required. The computations are accelerated using pari.gp, which is bundled with Sagemath by default.
 
 ### Configuration
 By default, the experiments utilise the library [Isogeny](https://github.com/JamesRickards-Canada/Isogeny/) for computing the supersingular $L$-isogeny graph(s) $G_{p, L}$. Full guidance for configuring this package may be found within this directory.
